@@ -288,6 +288,29 @@ Array array = group.createArray(
         .build()
 );
 ```
+### Consolidated Metadata (v3)
+A group can store a copy of the metadata of all of its descendants in its own `zarr.json`, in the
+same format as `zarr.consolidate_metadata()` in zarr-python.
+
+```java
+// Walk the hierarchy and write the metadata of every descendant into the group's metadata
+Group root = Group.consolidateMetadata(storeHandle);
+Group root = Group.consolidateMetadata("/data/my.zarr");   // or a path
+
+// The same, on a group that is already open
+Group root = Group.open(storeHandle).consolidateMetadata();
+
+// Access the consolidated metadata as raw JSON, keyed by path relative to the group
+Map<String, JsonNode> entries = root.metadata.consolidatedMetadata.metadata;
+
+// Remove it again
+root.dropConsolidatedMetadata();
+```
+
+The consolidated metadata is a snapshot: it has to be written again after modifying the hierarchy.
+zarr-java does not use it yet when reading a hierarchy. Consolidated metadata is not part of the
+Zarr v3 specification, and the v2 `.zmetadata` file is not supported.
+
 ### Hierarchical Example
 ```java
 Group root = Group.create(

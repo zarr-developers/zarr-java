@@ -8,6 +8,7 @@ import dev.zarr.zarrjava.store.StoreHandle;
 import dev.zarr.zarrjava.v2.Group;
 import dev.zarr.zarrjava.v3.Array;
 import dev.zarr.zarrjava.v3.ArrayMetadataBuilder;
+import dev.zarr.zarrjava.v3.ConsolidatedMetadata;
 import dev.zarr.zarrjava.v3.DataType;
 import dev.zarr.zarrjava.v3.codec.CodecBuilder;
 import org.junit.jupiter.api.Assertions;
@@ -24,6 +25,7 @@ import java.io.InputStreamReader;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.stream.Stream;
 
@@ -437,5 +439,23 @@ public class ZarrPythonTests extends ZarrTest {
 
         run_python_script("zarr_python_order_v2.py", "read", storeHandle.toPath().toString(),
                 shape, chunks, order);
+    }
+
+    @Test
+    public void testConsolidatedMetadataV3() throws Exception {
+        StoreHandle storeHandle = new FilesystemStore(TESTOUTPUT).resolve("testConsolidatedMetadataV3", "java");
+        StoreHandle storeHandle2 = new FilesystemStore(TESTOUTPUT).resolve("testConsolidatedMetadataV3", "python");
+
+        ConsolidatedMetadataTest.writeTreeV3(storeHandle).consolidateMetadata();
+
+        run_python_script("zarr_python_consolidate.py", storeHandle.toPath().toString(),
+                storeHandle2.toPath().toString());
+
+        ConsolidatedMetadata consolidated =
+                dev.zarr.zarrjava.v3.Group.open(storeHandle2).metadata.consolidatedMetadata;
+        Assertions.assertNotNull(consolidated);
+        Assertions.assertEquals(
+                Arrays.asList("arr", "sub", "sub/deep", "sub/nested", "sub/deep/deepArray"),
+                new ArrayList<>(consolidated.metadata.keySet()));
     }
 }
