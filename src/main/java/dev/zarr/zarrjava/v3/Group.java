@@ -1,10 +1,13 @@
 package dev.zarr.zarrjava.v3;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectWriter;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.zarr.zarrjava.ZarrException;
 import dev.zarr.zarrjava.core.Attributes;
 import dev.zarr.zarrjava.store.FilesystemStore;
 import dev.zarr.zarrjava.store.MemoryStore;
+import dev.zarr.zarrjava.store.Store;
 import dev.zarr.zarrjava.store.StoreHandle;
 import dev.zarr.zarrjava.utils.Utils;
 
@@ -15,9 +18,19 @@ import java.nio.ByteBuffer;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.text.Normalizer;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.logging.Logger;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static dev.zarr.zarrjava.v3.Node.makeObjectMapper;
 import static dev.zarr.zarrjava.v3.Node.makeObjectWriter;
@@ -29,6 +42,17 @@ public class Group extends dev.zarr.zarrjava.core.Group implements Node {
      * Keys that hold metadata of a v3 group itself and never point at a child node.
      */
     private static final Set<String> METADATA_KEYS = Collections.singleton(ZARR_JSON);
+
+    private static final Logger LOGGER = Logger.getLogger(Group.class.getName());
+
+    /**
+     * Order of the consolidated metadata entries: shallow paths first, then case-insensitively by
+     * name. Makes consolidating the same hierarchy twice produce an identical file.
+     */
+    private static final Comparator<String> CONSOLIDATED_KEY_ORDER = Comparator
+            .comparingInt((String key) -> (int) key.chars().filter(c -> c == '/').count())
+            .thenComparing(key -> Normalizer.normalize(key, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT))
+            .thenComparing(Comparator.naturalOrder());
 
     public GroupMetadata metadata;
 
@@ -289,8 +313,136 @@ public class Group extends dev.zarr.zarrjava.core.Group implements Node {
      */
     public Group setAttributes(Attributes newAttributes) throws ZarrException, IOException {
         GroupMetadata newGroupMetadata =
-                new GroupMetadata(newAttributes, metadata.extraFields());
+                new GroupMetadata(newAttributes, metadata.extraFields())
+                        .withConsolidatedMetadata(metadata.consolidatedMetadata);
         return writeMetadata(newGroupMetadata);
+    }
+
+    /**
+     * Writes the metadata of all descendants of this group into the metadata of this group, in the
+     * format of {@code zarr.consolidate_metadata()} in zarr-python.
+     * <p>
+     * The metadata of each descendant is copied verbatim, keyed by its {@code "/"}-joined path
+     * relative to this group. The result is a snapshot, so this has to be called again after changing
+     * the hierarchy.
+     *
+     * @return this group, with the consolidated metadata written
+     * @throws IOException                   if the metadata cannot be read or written
+     * @throws UnsupportedOperationException if the underlying store does not support listing
+     */
+    public Group consolidateMetadata() throws IOException {
+        if (!(storeHandle.store instanceof Store.ListableStore)) {
+            throw new UnsupportedOperationException("The Zarr store in use ("
+                    + storeHandle.store.getClass().getSimpleName() + ") doesn't support consolidated"
+                    + " metadata, because it cannot be listed.");
+        }
+        LOGGER.warning("Consolidated metadata is currently not part of the Zarr format 3"
+                + " specification. It may not be supported by other zarr implementations and may"
+                + " change in the future.");
+        Map<String, JsonNode> entries = new LinkedHashMap<>();
+        collectDescendantMetadata(new String[0], entries);
+
+        List<String> keys = new ArrayList<>(entries.keySet());
+        keys.sort(CONSOLIDATED_KEY_ORDER);
+        Map<String, JsonNode> sorted = new LinkedHashMap<>();
+        for (String key : keys) {
+            sorted.put(key, entries.get(key));
+        }
+        return writeMetadata(metadata.withConsolidatedMetadata(new ConsolidatedMetadata(sorted)));
+    }
+
+    /**
+     * Opens the group at a storage location and writes its consolidated metadata. Mirrors
+     * {@code zarr.consolidate_metadata()} in zarr-python.
+     *
+     * @param storeHandle the storage location of the Zarr group
+     * @return the group, with the consolidated metadata written
+     * @throws IOException                   if the metadata cannot be read or written
+     * @throws UnsupportedOperationException if the underlying store does not support listing
+     */
+    public static Group consolidateMetadata(@Nonnull StoreHandle storeHandle) throws IOException {
+        return open(storeHandle).consolidateMetadata();
+    }
+
+    /**
+     * Opens the group at a storage location and writes its consolidated metadata.
+     *
+     * @param path the storage location of the Zarr group
+     * @return the group, with the consolidated metadata written
+     * @throws IOException if the metadata cannot be read or written
+     */
+    public static Group consolidateMetadata(Path path) throws IOException {
+        return consolidateMetadata(new StoreHandle(new FilesystemStore(path)));
+    }
+
+    /**
+     * Opens the group at a storage location and writes its consolidated metadata.
+     *
+     * @param path the storage location of the Zarr group
+     * @return the group, with the consolidated metadata written
+     * @throws IOException if the metadata cannot be read or written
+     */
+    public static Group consolidateMetadata(String path) throws IOException {
+        return consolidateMetadata(Paths.get(path));
+    }
+
+    /**
+     * Removes the consolidated metadata of this group.
+     *
+     * @return this group, with the consolidated metadata removed
+     * @throws IOException if the metadata cannot be written
+     */
+    public Group dropConsolidatedMetadata() throws IOException {
+        if (metadata.consolidatedMetadata == null) {
+            return this;
+        }
+        return writeMetadata(metadata.withConsolidatedMetadata(null));
+    }
+
+    /**
+     * Collects the metadata of all nodes below {@code prefix} into {@code out}, keyed by their path
+     * relative to this group.
+     */
+    private void collectDescendantMetadata(String[] prefix, Map<String, JsonNode> out) throws IOException {
+        List<String> children;
+        try (Stream<String> stream = storeHandle.resolve(prefix).listChildren()) {
+            children = stream.filter(name -> !ZARR_JSON.equals(name)).collect(Collectors.toList());
+        }
+        for (String child : children) {
+            String[] key = Utils.concatArrays(prefix, new String[]{child});
+            ByteBuffer metadataBytes = storeHandle.resolve(key).resolve(ZARR_JSON).read();
+            if (metadataBytes == null) {
+                // Not a node itself, but it may still contain nodes further down.
+                collectDescendantMetadata(key, out);
+                continue;
+            }
+            JsonNode nodeMetadata = makeObjectMapper().readTree(Utils.toArray(metadataBytes));
+            JsonNode nodeTypeNode = nodeMetadata.get("node_type");
+            boolean isGroup = nodeTypeNode != null && GroupMetadata.NODE_TYPE.equals(nodeTypeNode.asText());
+            if (isGroup) {
+                markSubgroupAsConsolidated(nodeMetadata);
+            }
+            out.put(String.join("/", key), nodeMetadata);
+            if (isGroup) {
+                collectDescendantMetadata(key, out);
+            }
+        }
+    }
+
+    /**
+     * Replaces the consolidated metadata of a subgroup's copy with an empty one, as zarr-python does.
+     * Its entries are already part of the consolidated metadata being written.
+     */
+    private static void markSubgroupAsConsolidated(JsonNode nodeMetadata) {
+        if (!(nodeMetadata instanceof ObjectNode)) {
+            return;
+        }
+        ObjectNode metadataObject = (ObjectNode) nodeMetadata;
+        ObjectNode nested = metadataObject.objectNode();
+        nested.put("kind", ConsolidatedMetadata.KIND_INLINE);
+        nested.put("must_understand", false);
+        nested.set("metadata", metadataObject.objectNode());
+        metadataObject.set("consolidated_metadata", nested);
     }
 
     @Override
