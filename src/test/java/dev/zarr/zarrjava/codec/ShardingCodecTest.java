@@ -3,6 +3,7 @@ package dev.zarr.zarrjava.codec;
 import dev.zarr.zarrjava.ZarrException;
 import dev.zarr.zarrjava.ZarrTest;
 import dev.zarr.zarrjava.store.FilesystemStore;
+import dev.zarr.zarrjava.store.MemoryStore;
 import dev.zarr.zarrjava.store.StoreHandle;
 import dev.zarr.zarrjava.utils.MultiArrayUtils;
 import dev.zarr.zarrjava.v3.Array;
@@ -87,5 +88,26 @@ public class ShardingCodecTest extends ZarrTest {
         ucar.ma2.Array outArray = writeArray.read();
 
         assert MultiArrayUtils.allValuesEqual(readArrayContent, outArray);
+    }
+
+    @Test
+    public void testEmptyInnerChunkReadsFillValue() throws IOException, ZarrException {
+        // A shard is stored as soon as one of its inner chunks is not the fill value. The inner
+        // chunks that are the fill value are left out of the shard and need to read back as that
+        // fill value, not as zeros.
+        StoreHandle storeHandle = new MemoryStore().resolve("empty_inner_chunk_fill_value");
+        Array array = Array.create(storeHandle, Array.metadataBuilder()
+                .withShape(2, 2)
+                .withDataType(DataType.INT32)
+                .withChunkShape(2, 2)
+                .withFillValue(7)
+                .withCodecs(c -> c.withSharding(new int[]{1, 1}))
+                .build());
+        array.write(ucar.ma2.Array.factory(ucar.ma2.DataType.INT, new int[]{2, 2}, new int[]{3, 7, 7, 7}));
+
+        Assertions.assertArrayEquals(new int[]{3, 7, 7, 7},
+                (int[]) Array.open(storeHandle).read().get1DJavaArray(ucar.ma2.DataType.INT));
+        Assertions.assertArrayEquals(new int[]{7, 7},
+                (int[]) array.read(new long[]{1, 0}, new long[]{1, 2}).get1DJavaArray(ucar.ma2.DataType.INT));
     }
 }

@@ -116,7 +116,11 @@ public class MultiArrayUtils {
 
                 @Override
                 public boolean isEqual(IndexIterator iterator, Object value) {
-                    return iterator.getDoubleNext() == (double) value;
+                    double element = iterator.getDoubleNext();
+                    double fillValue = (double) value;
+                    // -0.0 and +0.0 are distinct values
+                    return element == fillValue && (element != 0.0
+                            || Double.doubleToRawLongBits(element) == Double.doubleToRawLongBits(fillValue));
                 }
 
                 @Override
@@ -138,7 +142,11 @@ public class MultiArrayUtils {
 
                 @Override
                 public boolean isEqual(IndexIterator iterator, Object value) {
-                    return iterator.getFloatNext() == (float) value;
+                    float element = iterator.getFloatNext();
+                    float fillValue = (float) value;
+                    // -0.0 and +0.0 are distinct values
+                    return element == fillValue && (element != 0.0f
+                            || Float.floatToRawIntBits(element) == Float.floatToRawIntBits(fillValue));
                 }
 
                 @Override
