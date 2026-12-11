@@ -12,6 +12,7 @@ import dev.zarr.zarrjava.v2.*;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -679,6 +680,48 @@ public class ZarrV2Test extends ZarrTest {
         Assertions.assertEquals(100, mixedArray.metadata().chunks[1]);  // < 512, should equal shape
         Assertions.assertTrue(mixedArray.metadata().chunks[2] > 0);
         Assertions.assertTrue(mixedArray.metadata().chunks[2] <= 2048);
+    }
+
+    static Stream<Arguments> signedZeroFillValueProvider() {
+        Stream.Builder<Arguments> builder = Stream.builder();
+        for (DataType dataType : new DataType[]{DataType.FLOAT32, DataType.FLOAT64}) {
+            builder.add(Arguments.of(dataType, 0.0, -0.0));
+            builder.add(Arguments.of(dataType, -0.0, 0.0));
+            builder.add(Arguments.of(dataType, 0.0, 0.0));
+            builder.add(Arguments.of(dataType, -0.0, -0.0));
+        }
+        return builder.build();
+    }
+
+    /**
+     * A chunk of -0.0 is not a chunk of +0.0: it needs to be persisted and read back with its sign
+     * bit.
+     */
+    @ParameterizedTest
+    @MethodSource("signedZeroFillValueProvider")
+    public void testSignedZeroFillValue(DataType dataType, double fillValue, double dataValue)
+            throws IOException, ZarrException {
+        StoreHandle storeHandle = new MemoryStore().resolve("signed_zero_fill_value");
+        Array array = Array.create(
+                storeHandle,
+                Array.metadataBuilder()
+                        .withShape(2, 2)
+                        .withDataType(dataType)
+                        .withChunks(2, 2)
+                        .withFillValue(fillValue)
+                        .build()
+        );
+
+        ucar.ma2.Array data = ucar.ma2.Array.factory(dataType.getMA2DataType(), new int[]{2, 2});
+        for (int i = 0; i < data.getSize(); i++) {
+            data.setDouble(i, dataValue);
+        }
+        array.write(data);
+
+        boolean signsDiffer =
+                Double.doubleToRawLongBits(dataValue) != Double.doubleToRawLongBits(fillValue);
+        Assertions.assertEquals(signsDiffer, storeHandle.resolve("0.0").exists());
+        assertSameFloatingPointValues(data, Array.open(storeHandle).read());
     }
 
     @ParameterizedTest
