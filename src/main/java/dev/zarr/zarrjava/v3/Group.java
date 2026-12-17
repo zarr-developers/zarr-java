@@ -44,9 +44,18 @@ public class Group extends dev.zarr.zarrjava.core.Group implements Node {
      * @throws IOException if the metadata cannot be read
      */
     public static Group open(@Nonnull StoreHandle storeHandle) throws IOException {
-        StoreHandle metadataHandle = storeHandle.resolve(ZARR_JSON);
-        ByteBuffer metadataBytes = metadataHandle.readNonNull();
-        return new Group(storeHandle, makeObjectMapper().readValue(Utils.toArray(metadataBytes), GroupMetadata.class));
+        return fromBytes(storeHandle, storeHandle.resolve(ZARR_JSON).readNonNull());
+    }
+
+    /**
+     * Opens an existing Zarr group from its already read {@code zarr.json} bytes.
+     *
+     * @param storeHandle   the storage location of the Zarr group
+     * @param zarrJsonBytes the contents of the {@code zarr.json} file
+     * @throws IOException if the metadata cannot be read
+     */
+    public static Group fromBytes(@Nonnull StoreHandle storeHandle, @Nonnull ByteBuffer zarrJsonBytes) throws IOException {
+        return new Group(storeHandle, makeObjectMapper().readValue(Utils.toArray(zarrJsonBytes), GroupMetadata.class));
     }
 
 

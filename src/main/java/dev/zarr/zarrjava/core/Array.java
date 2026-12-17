@@ -29,23 +29,22 @@ public abstract class Array extends AbstractNode {
 
     /**
      * Opens an existing Zarr array at a specified storage location. Automatically detects the Zarr version.
+     * If both v3 and v2 metadata are present, the v3 array is opened.
      *
      * @param storeHandle the storage location of the Zarr array
      * @throws IOException   throws IOException if the metadata cannot be read
      * @throws ZarrException throws ZarrException if the Zarr array cannot be opened
      */
     public static Array open(StoreHandle storeHandle) throws IOException, ZarrException {
-        boolean isV3 = storeHandle.resolve(ZARR_JSON).exists();
-        boolean isV2 = storeHandle.resolve(ZARRAY).exists();
-        if (isV3 && isV2) {
-            throw new ZarrException("Both Zarr v2 and v3 arrays found at the specified location.");
-        } else if (isV3) {
-            return dev.zarr.zarrjava.v3.Array.open(storeHandle);
-        } else if (isV2) {
-            return dev.zarr.zarrjava.v2.Array.open(storeHandle);
-        } else {
-            throw new ZarrException("No Zarr array found at the specified location.");
+        ByteBuffer zarrJson = storeHandle.resolve(ZARR_JSON).read();
+        if (zarrJson != null) {
+            return dev.zarr.zarrjava.v3.Array.fromBytes(storeHandle, zarrJson);
         }
+        ByteBuffer zarray = storeHandle.resolve(ZARRAY).read();
+        if (zarray != null) {
+            return dev.zarr.zarrjava.v2.Array.fromBytes(storeHandle, zarray);
+        }
+        throw new ZarrException("No Zarr array found at " + storeHandle);
     }
 
     /**

@@ -9,6 +9,7 @@ import dev.zarr.zarrjava.store.StoreHandle;
 import dev.zarr.zarrjava.v2.codec.CodecRegistry;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -34,19 +35,17 @@ public interface Node extends dev.zarr.zarrjava.core.Node {
      * @throws ZarrException throws ZarrException if the Zarr array or group cannot be opened
      */
     static Node open(StoreHandle storeHandle) throws IOException, ZarrException {
-        boolean isGroup = storeHandle.resolve(ZGROUP).exists();
-        boolean isArray = storeHandle.resolve(ZARRAY).exists();
-
-        if (isGroup && isArray) {
-            throw new ZarrException("Store handle '" + storeHandle + "' contains both a " + ZGROUP + " and a " + ZARRAY + " file.");
-        } else if (isGroup) {
-            return Group.open(storeHandle);
-        } else if (isArray) {
+        ByteBuffer zarray = storeHandle.resolve(ZARRAY).read();
+        if (zarray != null) {
             try {
-                return Array.open(storeHandle);
+                return Array.fromBytes(storeHandle, zarray);
             } catch (IOException e) {
                 throw new ZarrException("Failed to read array metadata for store handle '" + storeHandle + "'.", e);
             }
+        }
+        ByteBuffer zgroup = storeHandle.resolve(ZGROUP).read();
+        if (zgroup != null) {
+            return Group.fromBytes(storeHandle, zgroup);
         }
         throw new NoSuchFileException("Store handle '" + storeHandle + "' does not contain a " + ZGROUP + " or a " + ZARRAY + " file.");
     }

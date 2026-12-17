@@ -5,6 +5,7 @@ import dev.zarr.zarrjava.store.FilesystemStore;
 import dev.zarr.zarrjava.store.StoreHandle;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -18,22 +19,20 @@ public interface Node {
 
     /**
      * Opens an existing Zarr array or group at a specified storage location. Automatically detects the Zarr version.
+     * If both v3 and v2 metadata are present, the v3 node is opened.
      *
      * @param storeHandle the storage location of the Zarr array
      * @throws IOException   throws IOException if the metadata cannot be read
      * @throws ZarrException throws ZarrException if the Zarr array cannot be opened
      */
     static Node open(StoreHandle storeHandle) throws IOException, ZarrException {
-        boolean isV3 = storeHandle.resolve(ZARR_JSON).exists();
-        boolean isV2 = storeHandle.resolve(ZARRAY).exists() || storeHandle.resolve(ZGROUP).exists();
-
-        if (isV3 && isV2) {
-            throw new ZarrException("Both Zarr v2 and v3 nodes found at " + storeHandle);
-        } else if (isV3) {
-            return dev.zarr.zarrjava.v3.Node.open(storeHandle);
-        } else if (isV2) {
+        ByteBuffer zarrJson = storeHandle.resolve(ZARR_JSON).read();
+        if (zarrJson != null) {
+            return dev.zarr.zarrjava.v3.Node.fromBytes(storeHandle, zarrJson);
+        }
+        try {
             return dev.zarr.zarrjava.v2.Node.open(storeHandle);
-        } else {
+        } catch (NoSuchFileException e) {
             throw new NoSuchFileException("No Zarr node found at " + storeHandle);
         }
     }

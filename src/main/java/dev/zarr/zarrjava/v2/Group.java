@@ -47,16 +47,23 @@ public class Group extends dev.zarr.zarrjava.core.Group implements Node {
      * @throws IOException if the metadata cannot be read
      */
     public static Group open(@Nonnull StoreHandle storeHandle) throws IOException {
+        return fromBytes(storeHandle, storeHandle.resolve(ZGROUP).readNonNull());
+    }
+
+    /**
+     * Opens an existing Zarr group from its already read {@code .zgroup} bytes.
+     *
+     * @param storeHandle the storage location of the Zarr group
+     * @param zgroupBytes the contents of the {@code .zgroup} file
+     * @throws IOException if the metadata cannot be read
+     */
+    public static Group fromBytes(@Nonnull StoreHandle storeHandle, @Nonnull ByteBuffer zgroupBytes) throws IOException {
         ObjectMapper mapper = makeObjectMapper();
-        GroupMetadata metadata = mapper.readValue(
-                Utils.toArray(storeHandle.resolve(ZGROUP).readNonNull()),
-                GroupMetadata.class
-        );
-        if (storeHandle.resolve(ZATTRS).exists())
-            metadata.attributes = mapper.readValue(
-                    Utils.toArray(storeHandle.resolve(ZATTRS).readNonNull()),
-                    dev.zarr.zarrjava.core.Attributes.class
-            );
+        GroupMetadata metadata = mapper.readValue(Utils.toArray(zgroupBytes), GroupMetadata.class);
+        ByteBuffer zattrsBytes = storeHandle.resolve(ZATTRS).read();
+        if (zattrsBytes != null) {
+            metadata.attributes = mapper.readValue(Utils.toArray(zattrsBytes), Attributes.class);
+        }
         return new Group(storeHandle, metadata);
     }
 
