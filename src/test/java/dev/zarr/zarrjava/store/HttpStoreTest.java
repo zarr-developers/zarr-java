@@ -8,6 +8,7 @@ import dev.zarr.zarrjava.core.Array;
 import org.junit.jupiter.api.*;
 
 import java.io.IOException;
+import java.nio.file.NoSuchFileException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -84,6 +85,39 @@ class HttpStoreTest extends StoreTest {
             HttpStore httpStore = new HttpStore(server.url("/").toString(), 1, 3, 10);
             Assertions.assertNull(httpStore.get(new String[]{"path"}));
             Assertions.assertEquals(1, server.getRequestCount());
+        }
+    }
+
+    @Test
+    public void testNodeOpenReportsRefusedAccess() throws IOException {
+        try (MockWebServer server = new MockWebServer()) {
+            // zarr.json, .zarray and .zgroup are probed, then zarr.json is read. Thus the 4 responses below.
+            for (int i = 0; i < 4; i++) {
+                server.enqueue(new MockResponse().setResponseCode(403));
+            }
+            server.start();
+            HttpStore httpStore = new HttpStore(server.url("/").toString(), 1, 3, 10);
+            StoreHandle handle = httpStore.resolve("data.zarr");
+            StoreException e = Assertions.assertThrows(StoreException.class,
+                    () -> dev.zarr.zarrjava.core.Node.open(handle));
+            Assertions.assertTrue(e.getMessage().contains("403"), e.getMessage());
+            Assertions.assertEquals(4, server.getRequestCount());
+        }
+    }
+
+    @Test
+    public void testNodeOpenReportsMissingNode() throws IOException {
+        try (MockWebServer server = new MockWebServer()) {
+            // zarr.json, .zarray and .zgroup are probed, then zarr.json is read. Thus the 4 responses below.
+            for (int i = 0; i < 4; i++) {
+                server.enqueue(new MockResponse().setResponseCode(404));
+            }
+            server.start();
+            HttpStore httpStore = new HttpStore(server.url("/").toString(), 1, 3, 10);
+            StoreHandle handle = httpStore.resolve("data.zarr");
+            Assertions.assertThrows(NoSuchFileException.class,
+                    () -> dev.zarr.zarrjava.core.Node.open(handle));
+            Assertions.assertEquals(4, server.getRequestCount());
         }
     }
 

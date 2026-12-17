@@ -34,6 +34,10 @@ public interface Node {
         } else if (isV2) {
             return dev.zarr.zarrjava.v2.Node.open(storeHandle);
         } else {
+            // dev.zarr.zarrjava.store.StoreHandle.exists() is also false if the store refuses access, e.g. HTTP 403.
+            // read() throws in that case, so the actual error can be reported.
+            // If zarr.json would be really missing, read() returns just null.
+            storeHandle.resolve(ZARR_JSON).read();
             throw new NoSuchFileException("No Zarr node found at " + storeHandle);
         }
     }
