@@ -27,7 +27,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class OmeZarrV04Test extends OmeZarrBaseTest {
-    private static final String UK1_S3_ENDPOINT = "https://uk1s3.embassy.ebi.ac.uk";
+    private static final String UK1_S3_ENDPOINT = "https://livingobjects.ebi.ac.uk";
 
     private static StoreHandle publicIrdV04Store(String key) {
         S3Client client = S3Client.builder()
