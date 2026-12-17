@@ -40,7 +40,7 @@ class HttpStoreTest extends StoreTest {
     }
 
     StoreHandle br00109990StoreHandle() {
-        HttpStore httpStore = new HttpStore("https://uk1s3.embassy.ebi.ac.uk/idr/zarr/v0.5/idr0033A");
+        HttpStore httpStore = new HttpStore("https://livingobjects.ebi.ac.uk/idr/zarr/v0.5/idr0033A");
         return httpStore.resolve("BR00109990_C2.zarr", "0", "0");
     }
 
@@ -52,7 +52,7 @@ class HttpStoreTest extends StoreTest {
 
     @Test
     public void testCustomParameters() {
-        HttpStore httpStore = new HttpStore("https://uk1s3.embassy.ebi.ac.uk/idr/zarr/v0.5/idr0033A");
+        HttpStore httpStore = new HttpStore("https://livingobjects.ebi.ac.uk/idr/zarr/v0.5/idr0033A");
         Assertions.assertTrue(httpStore.resolve("BR00109990_C2.zarr", "0", "0", "c", "0", "0", "0").exists());
         Assertions.assertFalse(httpStore.resolve("nonexistent").exists());
     }
