@@ -24,7 +24,7 @@ public class OnlineS3StoreTest extends StoreTest {
     @BeforeAll
     void createStore() {
         S3Store s3Store = new S3Store(S3Client.builder()
-                .endpointOverride(URI.create("https://uk1s3.embassy.ebi.ac.uk"))
+                .endpointOverride(URI.create("https://livingobjects.ebi.ac.uk"))
                 .region(Region.US_EAST_1) // required, but ignored
                 .serviceConfiguration(
                         S3Configuration.builder()
