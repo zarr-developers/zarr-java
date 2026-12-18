@@ -9,6 +9,7 @@ import dev.zarr.zarrjava.utils.Utils;
 
 import javax.annotation.Nullable;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -72,9 +73,10 @@ public interface MultiscaleImage {
         // Try v0.5+: labels/zarr.json with {"attributes": {"ome": {"labels": [...]}}}.
         // Falls back to the non-conformant legacy layout {"attributes": {"labels": [...]}}.
         StoreHandle zarrJson = labelsHandle.resolve(Node.ZARR_JSON);
-        if (zarrJson.exists()) {
+        ByteBuffer zarrJsonBytes = zarrJson.read();
+        if (zarrJsonBytes != null) {
             com.fasterxml.jackson.databind.ObjectMapper mapper = dev.zarr.zarrjava.v3.Node.makeObjectMapper();
-            byte[] bytes = Utils.toArray(zarrJson.readNonNull());
+            byte[] bytes = Utils.toArray(zarrJsonBytes);
             com.fasterxml.jackson.databind.JsonNode root = mapper.readTree(bytes);
             com.fasterxml.jackson.databind.JsonNode attrs = root.get("attributes");
             com.fasterxml.jackson.databind.JsonNode labelsNode = null;
@@ -97,9 +99,10 @@ public interface MultiscaleImage {
 
         // Try v0.4: labels/.zattrs with {"labels": [...]}
         StoreHandle zattrs = labelsHandle.resolve(Node.ZATTRS);
-        if (zattrs.exists()) {
+        ByteBuffer zattrsBytes = zattrs.read();
+        if (zattrsBytes != null) {
             com.fasterxml.jackson.databind.ObjectMapper mapper = dev.zarr.zarrjava.v2.Node.makeObjectMapper();
-            byte[] bytes = Utils.toArray(zattrs.readNonNull());
+            byte[] bytes = Utils.toArray(zattrsBytes);
             com.fasterxml.jackson.databind.JsonNode root = mapper.readTree(bytes);
             if (root.has("labels")) {
                 com.fasterxml.jackson.databind.JsonNode labelsNode = root.get("labels");
@@ -129,9 +132,10 @@ public interface MultiscaleImage {
     static MultiscaleImage open(StoreHandle storeHandle) throws IOException, ZarrException {
         // Try version >= 0.5: zarr.json with "ome" key
         StoreHandle zarrJson = storeHandle.resolve(Node.ZARR_JSON);
-        if (zarrJson.exists()) {
+        ByteBuffer zarrJsonBytes = zarrJson.read();
+        if (zarrJsonBytes != null) {
             com.fasterxml.jackson.databind.ObjectMapper mapper = OmeObjectMappers.makeV3Mapper();
-            byte[] bytes = Utils.toArray(zarrJson.readNonNull());
+            byte[] bytes = Utils.toArray(zarrJsonBytes);
             com.fasterxml.jackson.databind.JsonNode root = mapper.readTree(bytes);
             com.fasterxml.jackson.databind.JsonNode attrs = root.get("attributes");
             if (attrs != null && attrs.has("ome")) {
@@ -146,9 +150,10 @@ public interface MultiscaleImage {
 
         // Try v0.4: .zattrs with "multiscales" key
         StoreHandle zattrs = storeHandle.resolve(Node.ZATTRS);
-        if (zattrs.exists()) {
+        ByteBuffer zattrsBytes = zattrs.read();
+        if (zattrsBytes != null) {
             com.fasterxml.jackson.databind.ObjectMapper mapper = OmeObjectMappers.makeV2Mapper();
-            byte[] bytes = Utils.toArray(zattrs.readNonNull());
+            byte[] bytes = Utils.toArray(zattrsBytes);
             com.fasterxml.jackson.databind.JsonNode root = mapper.readTree(bytes);
             if (root.has("multiscales")) {
                 return dev.zarr.conventions.ome.v0_4.MultiscaleImage.openMultiscaleImage(storeHandle);

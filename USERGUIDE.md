@@ -125,6 +125,9 @@ Auto-detect Zarr version:
 import dev.zarr.zarrjava.core.Array;
 Array array = Array.open("/path/to/array");
 ```
+
+If both v3 (`zarr.json`) and v2 (`.zarray`/`.zgroup`) metadata exist at the same location, the v3 node is opened.
+
 ### Creating Arrays
 #### Zarr v3
 ```java

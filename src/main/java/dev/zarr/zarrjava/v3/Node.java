@@ -38,8 +38,19 @@ public interface Node extends dev.zarr.zarrjava.core.Node {
      * @throws ZarrException throws ZarrException if the Zarr array or group cannot be opened
      */
     static Node open(StoreHandle storeHandle) throws IOException, ZarrException {
+        return fromBytes(storeHandle, storeHandle.resolve(ZARR_JSON).readNonNull());
+    }
+
+    /**
+     * Opens an existing Zarr array or group from its already read {@code zarr.json} bytes.
+     *
+     * @param storeHandle   the storage location of the Zarr array or group
+     * @param metadataBytes the contents of the {@code zarr.json} file
+     * @throws IOException   throws IOException if the metadata cannot be read
+     * @throws ZarrException throws ZarrException if the Zarr array or group cannot be opened
+     */
+    static Node fromBytes(StoreHandle storeHandle, ByteBuffer metadataBytes) throws IOException, ZarrException {
         ObjectMapper objectMapper = makeObjectMapper();
-        ByteBuffer metadataBytes = storeHandle.resolve(ZARR_JSON).readNonNull();
         byte[] metadataBytearray = Utils.toArray(metadataBytes);
         String nodeType = objectMapper.readTree(metadataBytearray)
                 .get("node_type")
