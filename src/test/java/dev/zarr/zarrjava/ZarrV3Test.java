@@ -169,6 +169,53 @@ public class ZarrV3Test extends ZarrTest {
         assert Double.isInfinite((double) parseFillValue("-Infinity", DataType.FLOAT64));
     }
 
+    static Stream<Arguments> signedZeroFillValueProvider() {
+        Stream.Builder<Arguments> builder = Stream.builder();
+        for (DataType dataType : new DataType[]{DataType.FLOAT32, DataType.FLOAT64}) {
+            builder.add(Arguments.of(dataType, false, 0.0, -0.0));
+            builder.add(Arguments.of(dataType, false, -0.0, 0.0));
+            builder.add(Arguments.of(dataType, false, 0.0, 0.0));
+            builder.add(Arguments.of(dataType, false, -0.0, -0.0));
+            builder.add(Arguments.of(dataType, true, 0.0, -0.0));
+            builder.add(Arguments.of(dataType, true, -0.0, 0.0));
+        }
+        return builder.build();
+    }
+
+    /**
+     * A chunk of -0.0 is not a chunk of +0.0: it needs to be persisted and read back with its sign
+     * bit. Without sharding, the whole chunk carries {@code dataValue}. With sharding, only the
+     * first inner chunk does, the others hold the fill value.
+     */
+    @ParameterizedTest
+    @MethodSource("signedZeroFillValueProvider")
+    public void testSignedZeroFillValue(DataType dataType, boolean sharded, double fillValue,
+                                        double dataValue) throws IOException, ZarrException {
+        StoreHandle storeHandle = new MemoryStore().resolve("signed_zero_fill_value");
+        ArrayMetadataBuilder builder = Array.metadataBuilder()
+                .withShape(2, 2)
+                .withDataType(dataType)
+                .withChunkShape(2, 2)
+                .withFillValue(fillValue);
+        if (sharded) {
+            builder = builder.withCodecs(c -> c.withSharding(new int[]{1, 1}));
+        }
+        Array array = Array.create(storeHandle, builder.build());
+
+        ucar.ma2.Array data = ucar.ma2.Array.factory(dataType.getMA2DataType(), new int[]{2, 2});
+        for (int i = 0; i < data.getSize(); i++) {
+            data.setDouble(i, sharded && i > 0 ? -dataValue : dataValue);
+        }
+        array.write(data);
+
+        boolean signsDiffer =
+                Double.doubleToRawLongBits(dataValue) != Double.doubleToRawLongBits(fillValue);
+        if (!sharded) {
+            Assertions.assertEquals(signsDiffer, storeHandle.resolve("c", "0", "0").exists());
+        }
+        assertSameFloatingPointValues(data, Array.open(storeHandle).read());
+    }
+
     @Test
     public void testReadme1() throws IOException, ZarrException {
         Group hierarchy = Group.open(

@@ -219,13 +219,23 @@ public class ShardingIndexedCodec extends ArrayBytesCodec.WithPartialDecode impl
                                         chunkCoords, 0);
                                 final long chunkByteLength = getValueFromShardIndexArray(shardIndexArray,
                                         chunkCoords, 1);
-                                if (chunkByteOffset == -1 || chunkByteLength == -1) {
-                                    return;
-                                }
                                 final IndexingUtils.ChunkProjection chunkProjection =
                                         IndexingUtils.computeProjection(chunkCoords, shardMetadata.shape,
                                                 shardMetadata.chunkShape, offset, Utils.toLongArray(shape)
                                         );
+                                if (chunkByteOffset == -1 || chunkByteLength == -1) {
+                                    // An inner chunk that is not in the shard index holds the fill value.
+                                    if (shardMetadata.parsedFillValue != null) {
+                                        synchronized (outputArray) {
+                                            MultiArrayUtils.fill(
+                                                    outputArray.sectionNoReduce(chunkProjection.outOffset,
+                                                            chunkProjection.shape, null),
+                                                    shardMetadata.parsedFillValue
+                                            );
+                                        }
+                                    }
+                                    return;
+                                }
                                 final ByteBuffer chunkBytes = dataProvider.read(chunkByteOffset, chunkByteLength);
                                 if (chunkBytes == null) {
                                     throw new ZarrException(String.format("Could not load byte data for chunk %s",
@@ -237,7 +247,7 @@ public class ShardingIndexedCodec extends ArrayBytesCodec.WithPartialDecode impl
                                             chunkProjection.outOffset, chunkProjection.shape
                                     );
                                 }
-                            } catch (ZarrException e) {
+                            } catch (ZarrException | InvalidRangeException e) {
                                 throw new RuntimeException(e);
                             }
                         });
