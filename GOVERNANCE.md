@@ -41,7 +41,6 @@ Any Core Developer may nominate a new Core Developer. New Core Developers are ad
 Current Core Developers are:
 
 - [Sébastien Besson](https://github.com/sbesson)
-- [Konstantin Bobenko](https://github.com/konstibob)
 - [Melissa Linkert](https://github.com/melissalinkert)
 - [Josh Moore](https://github.com/joshmoore)
 - [Norman Rzepka](https://github.com/normanrz)
