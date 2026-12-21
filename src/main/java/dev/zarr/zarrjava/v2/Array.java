@@ -57,20 +57,25 @@ public class Array extends dev.zarr.zarrjava.core.Array implements Node {
      * @throws ZarrException throws ZarrException if the Zarr array cannot be opened
      */
     public static Array open(StoreHandle storeHandle) throws IOException, ZarrException {
+        return fromBytes(storeHandle, storeHandle.resolve(ZARRAY).readNonNull());
+    }
+
+    /**
+     * Opens an existing Zarr array from its already read {@code .zarray} bytes.
+     *
+     * @param storeHandle the storage location of the Zarr array
+     * @param zarrayBytes the contents of the {@code .zarray} file
+     * @throws IOException   throws IOException if the metadata cannot be read
+     * @throws ZarrException throws ZarrException if the Zarr array cannot be opened
+     */
+    public static Array fromBytes(StoreHandle storeHandle, ByteBuffer zarrayBytes) throws IOException, ZarrException {
         ObjectMapper mapper = makeObjectMapper();
-        ArrayMetadata metadata = mapper.readValue(
-                Utils.toArray(storeHandle.resolve(ZARRAY).readNonNull()),
-                ArrayMetadata.class
-        );
-        if (storeHandle.resolve(ZATTRS).exists())
-            metadata.attributes = mapper.readValue(
-                    Utils.toArray(storeHandle.resolve(ZATTRS).readNonNull()),
-                    Attributes.class
-            );
-        return new Array(
-                storeHandle,
-                metadata
-        );
+        ArrayMetadata metadata = mapper.readValue(Utils.toArray(zarrayBytes), ArrayMetadata.class);
+        ByteBuffer zattrsBytes = storeHandle.resolve(ZATTRS).read();
+        if (zattrsBytes != null) {
+            metadata.attributes = mapper.readValue(Utils.toArray(zattrsBytes), Attributes.class);
+        }
+        return new Array(storeHandle, metadata);
     }
 
     /**

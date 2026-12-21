@@ -8,6 +8,7 @@ import dev.zarr.zarrjava.utils.Utils;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.AbstractMap;
@@ -33,17 +34,15 @@ public abstract class Group extends AbstractNode {
      * @throws ZarrException throws ZarrException if the Zarr group cannot be opened
      */
     public static Group open(StoreHandle storeHandle) throws IOException, ZarrException {
-        boolean isV3 = storeHandle.resolve(ZARR_JSON).exists();
-        boolean isV2 = storeHandle.resolve(ZGROUP).exists();
-        if (isV3 && isV2) {
-            throw new ZarrException("Both Zarr v2 and v3 groups found at " + storeHandle);
-        } else if (isV3) {
-            return dev.zarr.zarrjava.v3.Group.open(storeHandle);
-        } else if (isV2) {
-            return dev.zarr.zarrjava.v2.Group.open(storeHandle);
-        } else {
-            throw new ZarrException("No Zarr group found at " + storeHandle);
+        ByteBuffer zarrJson = storeHandle.resolve(ZARR_JSON).read();
+        if (zarrJson != null) {
+            return dev.zarr.zarrjava.v3.Group.fromBytes(storeHandle, zarrJson);
         }
+        ByteBuffer zgroup = storeHandle.resolve(ZGROUP).read();
+        if (zgroup != null) {
+            return dev.zarr.zarrjava.v2.Group.fromBytes(storeHandle, zgroup);
+        }
+        throw new ZarrException("No Zarr group found at " + storeHandle);
     }
 
 

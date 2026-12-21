@@ -39,14 +39,19 @@ public class Array extends dev.zarr.zarrjava.core.Array implements Node {
      * @throws ZarrException throws ZarrException if the Zarr array cannot be opened
      */
     public static Array open(StoreHandle storeHandle) throws IOException, ZarrException {
-        return new Array(
-                storeHandle,
-                makeObjectMapper()
-                        .readValue(
-                                Utils.toArray(storeHandle.resolve(ZARR_JSON).readNonNull()),
-                                ArrayMetadata.class
-                        )
-        );
+        return fromBytes(storeHandle, storeHandle.resolve(ZARR_JSON).readNonNull());
+    }
+
+    /**
+     * Opens an existing Zarr array from its already read {@code zarr.json} bytes.
+     *
+     * @param storeHandle   the storage location of the Zarr array
+     * @param zarrJsonBytes the contents of the {@code zarr.json} file
+     * @throws IOException   throws IOException if the metadata cannot be read
+     * @throws ZarrException throws ZarrException if the Zarr array cannot be opened
+     */
+    public static Array fromBytes(StoreHandle storeHandle, ByteBuffer zarrJsonBytes) throws IOException, ZarrException {
+        return new Array(storeHandle, makeObjectMapper().readValue(Utils.toArray(zarrJsonBytes), ArrayMetadata.class));
     }
 
     /**

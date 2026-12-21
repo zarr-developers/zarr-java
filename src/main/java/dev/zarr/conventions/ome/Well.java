@@ -7,6 +7,7 @@ import dev.zarr.zarrjava.store.StoreHandle;
 import dev.zarr.zarrjava.utils.Utils;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 
 /**
  * Unified interface for reading OME-Zarr HCS wells across Zarr format versions.
@@ -34,9 +35,10 @@ public interface Well {
     static Well open(StoreHandle storeHandle) throws IOException, ZarrException {
         // Try version >= 0.5: zarr.json with "ome" -> "well"
         StoreHandle zarrJson = storeHandle.resolve(Node.ZARR_JSON);
-        if (zarrJson.exists()) {
+        ByteBuffer zarrJsonBytes = zarrJson.read();
+        if (zarrJsonBytes != null) {
             com.fasterxml.jackson.databind.ObjectMapper mapper = OmeObjectMappers.makeV3Mapper();
-            byte[] bytes = Utils.toArray(zarrJson.readNonNull());
+            byte[] bytes = Utils.toArray(zarrJsonBytes);
             com.fasterxml.jackson.databind.JsonNode root = mapper.readTree(bytes);
             com.fasterxml.jackson.databind.JsonNode attrs = root.get("attributes");
             if (attrs != null && attrs.has("ome") && attrs.get("ome").has("well")) {
@@ -51,9 +53,10 @@ public interface Well {
 
         // Try v0.4: .zattrs with "well"
         StoreHandle zattrs = storeHandle.resolve(Node.ZATTRS);
-        if (zattrs.exists()) {
+        ByteBuffer zattrsBytes = zattrs.read();
+        if (zattrsBytes != null) {
             com.fasterxml.jackson.databind.ObjectMapper mapper = OmeObjectMappers.makeV2Mapper();
-            byte[] bytes = Utils.toArray(zattrs.readNonNull());
+            byte[] bytes = Utils.toArray(zattrsBytes);
             com.fasterxml.jackson.databind.JsonNode root = mapper.readTree(bytes);
             if (root.has("well")) {
                 return dev.zarr.conventions.ome.v0_4.Well.openWell(storeHandle);

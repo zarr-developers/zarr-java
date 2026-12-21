@@ -1,13 +1,19 @@
 package dev.zarr.zarrjava.store;
 
+import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
 import okhttp3.mockwebserver.SocketPolicy;
 import dev.zarr.zarrjava.ZarrException;
 import dev.zarr.zarrjava.core.Array;
 import org.junit.jupiter.api.*;
 
+import javax.annotation.Nonnull;
 import java.io.IOException;
+import java.nio.file.NoSuchFileException;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -84,6 +90,119 @@ class HttpStoreTest extends StoreTest {
             HttpStore httpStore = new HttpStore(server.url("/").toString(), 1, 3, 10);
             Assertions.assertNull(httpStore.get(new String[]{"path"}));
             Assertions.assertEquals(1, server.getRequestCount());
+        }
+    }
+
+    static final String V3_GROUP = "{\"zarr_format\":3,\"node_type\":\"group\",\"attributes\":{}}";
+    static final String V2_GROUP = "{\"zarr_format\":2}";
+    static final String V2_ARRAY = "{\"zarr_format\":2,\"shape\":[2],\"chunks\":[2],\"dtype\":\"<i4\","
+            + "\"compressor\":null,\"fill_value\":0,\"order\":\"C\",\"filters\":null}";
+
+    /**
+     * Serves the given files under /data.zarr/ and answers everything else with the given status code.
+     */
+    static MockWebServer serve(Map<String, String> files, int missingCode) throws IOException {
+        MockWebServer server = new MockWebServer();
+        server.setDispatcher(new Dispatcher() {
+            @Nonnull
+            @Override
+            public MockResponse dispatch(@Nonnull RecordedRequest request) {
+                String body = files.get(request.getPath().replaceFirst("^/data\\.zarr/", ""));
+                return body == null
+                        ? new MockResponse().setResponseCode(missingCode)
+                        : new MockResponse().setBody(body);
+            }
+        });
+        server.start();
+        return server;
+    }
+
+    static StoreHandle dataHandle(MockWebServer server) {
+        return new HttpStore(server.url("/").toString(), 1, 3, 10).resolve("data.zarr");
+    }
+
+    @Test
+    public void testNodeOpenV3ReadsOnce() throws IOException, ZarrException {
+        Map<String, String> files = new HashMap<>();
+        files.put("zarr.json", V3_GROUP);
+        try (MockWebServer server = serve(files, 404)) {
+            Assertions.assertInstanceOf(dev.zarr.zarrjava.v3.Group.class,
+                    dev.zarr.zarrjava.core.Node.open(dataHandle(server)));
+            Assertions.assertEquals(1, server.getRequestCount());
+        }
+    }
+
+    @Test
+    public void testNodeOpenV2Array() throws IOException, ZarrException {
+        Map<String, String> files = new HashMap<>();
+        files.put(".zarray", V2_ARRAY);
+        try (MockWebServer server = serve(files, 404)) {
+            Assertions.assertInstanceOf(dev.zarr.zarrjava.v2.Array.class,
+                    dev.zarr.zarrjava.core.Node.open(dataHandle(server)));
+            // zarr.json, .zarray, .zattrs
+            Assertions.assertEquals(3, server.getRequestCount());
+        }
+    }
+
+    @Test
+    public void testNodeOpenV2Group() throws IOException, ZarrException {
+        Map<String, String> files = new HashMap<>();
+        files.put(".zgroup", V2_GROUP);
+        files.put(".zattrs", "{\"foo\":\"bar\"}");
+        try (MockWebServer server = serve(files, 404)) {
+            dev.zarr.zarrjava.core.Node node = dev.zarr.zarrjava.core.Node.open(dataHandle(server));
+            Assertions.assertInstanceOf(dev.zarr.zarrjava.v2.Group.class, node);
+            Assertions.assertEquals("bar", ((dev.zarr.zarrjava.v2.Group) node).metadata.attributes.get("foo"));
+            // zarr.json, .zarray, .zgroup, .zattrs
+            Assertions.assertEquals(4, server.getRequestCount());
+        }
+    }
+
+    @Test
+    public void testNodeOpenPrefersV3() throws IOException, ZarrException {
+        Map<String, String> files = new HashMap<>();
+        files.put("zarr.json", V3_GROUP);
+        files.put(".zgroup", V2_GROUP);
+        try (MockWebServer server = serve(files, 404)) {
+            Assertions.assertInstanceOf(dev.zarr.zarrjava.v3.Group.class,
+                    dev.zarr.zarrjava.core.Node.open(dataHandle(server)));
+            Assertions.assertInstanceOf(dev.zarr.zarrjava.v3.Group.class,
+                    dev.zarr.zarrjava.core.Group.open(dataHandle(server)));
+        }
+    }
+
+    @Test
+    public void testCoreArrayAndGroupOpenV2() throws IOException, ZarrException {
+        Map<String, String> files = new HashMap<>();
+        files.put("a/.zarray", V2_ARRAY);
+        files.put("g/.zgroup", V2_GROUP);
+        try (MockWebServer server = serve(files, 404)) {
+            Assertions.assertInstanceOf(dev.zarr.zarrjava.v2.Array.class,
+                    Array.open(dataHandle(server).resolve("a")));
+            Assertions.assertInstanceOf(dev.zarr.zarrjava.v2.Group.class,
+                    dev.zarr.zarrjava.core.Group.open(dataHandle(server).resolve("g")));
+            // zarr.json, .zarray, .zattrs for each
+            Assertions.assertEquals(6, server.getRequestCount());
+        }
+    }
+
+    @Test
+    public void testNodeOpenReportsRefusedAccess() throws IOException {
+        try (MockWebServer server = serve(new HashMap<>(), 403)) {
+            StoreException e = Assertions.assertThrows(StoreException.class,
+                    () -> dev.zarr.zarrjava.core.Node.open(dataHandle(server)));
+            Assertions.assertTrue(e.getMessage().contains("403"), e.getMessage());
+            Assertions.assertEquals(1, server.getRequestCount());
+        }
+    }
+
+    @Test
+    public void testNodeOpenReportsMissingNode() throws IOException {
+        try (MockWebServer server = serve(new HashMap<>(), 404)) {
+            Assertions.assertThrows(NoSuchFileException.class,
+                    () -> dev.zarr.zarrjava.core.Node.open(dataHandle(server)));
+            // zarr.json, .zarray, .zgroup
+            Assertions.assertEquals(3, server.getRequestCount());
         }
     }
 
