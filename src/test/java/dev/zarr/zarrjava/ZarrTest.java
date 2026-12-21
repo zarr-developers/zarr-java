@@ -95,6 +95,23 @@ public class ZarrTest {
         }
     }
 
+    /**
+     * Asserts that two floating-point arrays hold the same values, distinguishing -0.0 from +0.0.
+     */
+    protected static void assertSameFloatingPointValues(ucar.ma2.Array expected, ucar.ma2.Array actual) {
+        Assertions.assertEquals(expected.getElementType(), actual.getElementType());
+        Assertions.assertEquals(expected.getSize(), actual.getSize());
+        for (int i = 0; i < expected.getSize(); i++) {
+            if (expected.getElementType() == float.class) {
+                Assertions.assertEquals(Float.floatToRawIntBits(expected.getFloat(i)),
+                        Float.floatToRawIntBits(actual.getFloat(i)), "at index " + i);
+            } else {
+                Assertions.assertEquals(Double.doubleToRawLongBits(expected.getDouble(i)),
+                        Double.doubleToRawLongBits(actual.getDouble(i)), "at index " + i);
+            }
+        }
+    }
+
     protected Attributes defaultTestAttributes() {
         return new Attributes() {{
             put("string", "stringvalue");
