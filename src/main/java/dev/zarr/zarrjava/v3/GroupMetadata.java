@@ -19,8 +19,14 @@ public final class GroupMetadata extends dev.zarr.zarrjava.core.GroupMetadata {
     public final int zarrFormat = ZARR_FORMAT;
     @JsonProperty("node_type")
     public final String nodeType = "group";
+
+    /**
+     * The metadata of all descendants of this group, or null if it has not been consolidated. See
+     * {@link Group#consolidateMetadata()}.
+     */
+    @Nullable
     @JsonProperty("consolidated_metadata")
-    public final Object consolidatedMetadata = null;
+    public final ConsolidatedMetadata consolidatedMetadata;
 
     @Nullable
     public final Attributes attributes;
@@ -48,11 +54,19 @@ public final class GroupMetadata extends dev.zarr.zarrjava.core.GroupMetadata {
         this(zarrFormat, nodeType, attributes, null);
     }
 
+    public GroupMetadata(
+            int zarrFormat, String nodeType, @Nullable Attributes attributes,
+            @Nullable Map<String, Object> extraFields
+    ) throws ZarrException {
+        this(zarrFormat, nodeType, attributes, null, extraFields);
+    }
+
     @JsonCreator(mode = JsonCreator.Mode.PROPERTIES)
     public GroupMetadata(
             @JsonProperty(value = "zarr_format", required = true) int zarrFormat,
             @JsonProperty(value = "node_type", required = true) String nodeType,
             @Nullable @JsonProperty(value = "attributes") Attributes attributes,
+            @Nullable @JsonProperty(value = "consolidated_metadata") ConsolidatedMetadata consolidatedMetadata,
             @Nullable @JsonAnySetter Map<String, Object> extraFields
     ) throws ZarrException {
         if (zarrFormat != this.zarrFormat) {
@@ -64,6 +78,7 @@ public final class GroupMetadata extends dev.zarr.zarrjava.core.GroupMetadata {
                     "Expected node type '" + this.nodeType + "', got '" + nodeType + "'.");
         }
         this.attributes = attributes;
+        this.consolidatedMetadata = consolidatedMetadata;
         this.extraFields = ExtraFields.validatedGroupFields(extraFields);
     }
 
@@ -74,6 +89,20 @@ public final class GroupMetadata extends dev.zarr.zarrjava.core.GroupMetadata {
             // This should never happen with default values
             throw new IllegalStateException(
                     "Failed to create default GroupMetadata - this indicates a programming error", e);
+        }
+    }
+
+    /**
+     * Returns a copy of this metadata with the given consolidated metadata, or without any if
+     * {@code newConsolidatedMetadata} is null.
+     */
+    public GroupMetadata withConsolidatedMetadata(@Nullable ConsolidatedMetadata newConsolidatedMetadata) {
+        try {
+            return new GroupMetadata(zarrFormat, nodeType, attributes, newConsolidatedMetadata, extraFields);
+        } catch (ZarrException e) {
+            // This should never happen, the format and node type are copied from a valid instance
+            throw new IllegalStateException(
+                    "Failed to copy GroupMetadata - this indicates a programming error", e);
         }
     }
 
